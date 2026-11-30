@@ -11,6 +11,7 @@ import { handleMcp, type McpRole } from './mcp.ts'
 import { registerProvider } from './provider.ts'
 import { settingsHeaders, settingsLanding, settingsPage } from './settings-page.ts'
 import { github } from './providers/github.ts'
+import { gmail } from './providers/gmail.ts'
 import { line } from './providers/line.ts'
 import { slack } from './providers/slack.ts'
 import { telegram } from './providers/telegram.ts'
@@ -34,6 +35,7 @@ const checkTokenRoles: MiddlewareHandler<WorkerEnv> = async (c, next) => {
 }
 
 registerProvider(app, 'github', github)
+registerProvider(app, 'gmail', gmail)
 registerProvider(app, 'line', line)
 registerProvider(app, 'slack', slack)
 app.use('/v1/hooks/telegram', checkTokenRoles)
@@ -41,6 +43,28 @@ registerProvider(app, 'telegram', telegram)
 registerProvider(app, 'twilio', twilio)
 registerProvider(app, 'wecom', wecom, ['GET', 'POST'])
 registerProvider(app, 'x', x, ['GET', 'POST'])
+
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]!)
+
+app.get('/v1/hooks/gmail/oauth/echo', (c) => {
+  const code = c.req.query('code')
+  const error = c.req.query('error')
+  const detail = error
+    ? `<p>授权没有完成，Google 返回了错误：</p><p style="font-size:2rem;word-break:break-all"><strong>${escapeHtml(error)}</strong></p><p>把这个错误告诉 Muse，它会帮你处理。</p>`
+    : code
+      ? `<p>授权成功。把下面这串 code 复制下来，发给 Muse：</p><p style="font-size:2rem;word-break:break-all"><strong>${escapeHtml(code)}</strong></p>`
+      : '<p>这个页面用来接收 Google 授权后的 code，但当前链接里没有 code。</p>'
+  return c.html(
+    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Gmail 授权</title></head><body style="font-family:system-ui,sans-serif;margin:2rem auto;max-width:40rem;padding:0 1rem">${detail}</body></html>`,
+  )
+})
 
 app.post(
   '/v1/hooks/custom',

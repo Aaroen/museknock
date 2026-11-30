@@ -4,6 +4,7 @@
   "keep_vars": true,
   "main": "src/index.ts",
   "compatibility_date": "2026-11-19",
+  "vars": { "GMAIL_PUSH_SA_EMAIL": "gmail-push-invoker@llm-test-451411.iam.gserviceaccount.com" },
   "triggers": { "crons": ["*/5 * * * *"] },
   "durable_objects": {
     "bindings": [{ "name": "INBOX", "class_name": "Inbox" }]
