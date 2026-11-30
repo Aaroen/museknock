@@ -1,5 +1,6 @@
 import type { BlueskySession } from './bluesky-notifications.ts'
 import type { BrowserSetupSession } from './browser-setup.ts'
+import type { GmailState } from './gmail-oauth.ts'
 import { museDeviceSchema, type MuseDevice } from './muse-device.ts'
 
 type Storage = {
@@ -13,6 +14,7 @@ type Records = {
   [pairing: `device:${string}`]: MuseDevice
   [setup: `browser:${string}`]: BrowserSetupSession
   'bluesky-notifications.session': { fingerprint: string; session: BlueskySession }
+  'gmail.state': GmailState
 }
 
 const prefix = 'credentials:'

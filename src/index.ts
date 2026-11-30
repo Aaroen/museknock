@@ -8,6 +8,7 @@ import { timingSafeEqual } from 'hono/utils/buffer'
 import { distinctBearerTokens } from './bearer-tokens.ts'
 import { browserSetupHeaders, browserSetupPage, setupFailureText, setupLanguage } from './browser-setup-page.ts'
 import { handleMcp, type McpRole } from './mcp.ts'
+import { completeGmailAuthorization, renewGmailWatch } from './gmail-oauth.ts'
 import { registerProvider } from './provider.ts'
 import { settingsHeaders, settingsLanding, settingsPage } from './settings-page.ts'
 import { github } from './providers/github.ts'
@@ -53,17 +54,43 @@ const escapeHtml = (value: string) =>
     "'": '&#39;',
   })[character]!)
 
-app.get('/v1/hooks/gmail/oauth/echo', (c) => {
+const gmailStepNames = {
+  token: '换取访问令牌',
+  refresh_token: '获取刷新令牌',
+  storage: '保存凭据',
+  watch: '注册 Gmail 推送',
+} as const
+
+app.get('/v1/hooks/gmail/oauth/echo', async (c) => {
   const code = c.req.query('code')
   const error = c.req.query('error')
-  const detail = error
-    ? `<p>授权没有完成，Google 返回了错误：</p><p style="font-size:2rem;word-break:break-all"><strong>${escapeHtml(error)}</strong></p><p>把这个错误告诉 Muse，它会帮你处理。</p>`
-    : code
-      ? `<p>授权成功。把下面这串 code 复制下来，发给 Muse：</p><p style="font-size:2rem;word-break:break-all"><strong>${escapeHtml(code)}</strong></p>`
-      : '<p>这个页面用来接收 Google 授权后的 code，但当前链接里没有 code。</p>'
-  return c.html(
-    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Gmail 授权</title></head><body style="font-family:system-ui,sans-serif;margin:2rem auto;max-width:40rem;padding:0 1rem">${detail}</body></html>`,
-  )
+  const page = (detail: string, status: 200 | 502 | 503 = 200) =>
+    c.html(
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Gmail 授权</title></head><body style="font-family:system-ui,sans-serif;margin:2rem auto;max-width:40rem;padding:0 1rem">${detail}</body></html>`,
+      status,
+    )
+  if (error) {
+    return page(
+      `<p>授权没有完成，Google 返回了错误：</p><p style="font-size:2rem;word-break:break-all"><strong>${escapeHtml(error)}</strong></p><p>把这个错误告诉 Muse，它会帮你处理。</p>`,
+    )
+  }
+  if (code) {
+    const outcome = await completeGmailAuthorization(c.env, inbox(c.env), code)
+    if (outcome.status === 'missing_secret') {
+      return page(
+        '<p>还不能完成授权：先在 Cloudflare 配置 GOOGLE_OAUTH_CLIENT_SECRET，然后重新打开授权链接。</p>',
+        503,
+      )
+    }
+    if (outcome.status === 'complete') {
+      return page('<p>授权完成，Gmail 推送已开通，可以关闭本页。</p>')
+    }
+    return page(
+      `<p>授权没有完成，卡在了「${gmailStepNames[outcome.step]}」这一步。把这个情况告诉 Muse，它会帮你处理。</p>`,
+      502,
+    )
+  }
+  return page('<p>这个页面用来接收 Google 授权后的 code，但当前链接里没有 code。</p>')
 })
 
 app.post(
@@ -260,6 +287,11 @@ export default {
   fetch: app.fetch,
   async scheduled(_controller: ScheduledController, env: WorkerEnv['Bindings']) {
     // Waking the inbox also resumes a held backlog after a configuration-only deployment.
-    await inbox(env).pollSources()
+    const stub = inbox(env)
+    try {
+      await stub.pollSources()
+    } finally {
+      await renewGmailWatch(env, stub)
+    }
   },
 } satisfies ExportedHandler<WorkerEnv['Bindings']>

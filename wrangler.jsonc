@@ -4,7 +4,11 @@
   "keep_vars": true,
   "main": "src/index.ts",
   "compatibility_date": "2026-11-19",
-  "vars": { "GMAIL_PUSH_SA_EMAIL": "gmail-push-invoker@llm-test-451411.iam.gserviceaccount.com" },
+  "vars": {
+    "GMAIL_PUSH_SA_EMAIL": "gmail-push-invoker@llm-test-451411.iam.gserviceaccount.com",
+    "GOOGLE_OAUTH_CLIENT_ID": "632510527752-iufgdtphbs9luhl7mfihllbdhcbqsva0.apps.googleusercontent.com",
+    "GMAIL_PUBSUB_TOPIC": "projects/llm-test-451411/topics/gmail-push"
+  },
   "triggers": { "crons": ["*/5 * * * *"] },
   "durable_objects": {
     "bindings": [{ "name": "INBOX", "class_name": "Inbox" }]

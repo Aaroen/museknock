@@ -5,6 +5,7 @@ import { advanceWebLogin, beginWebLogin, browserSetupError, type BrowserSetupSes
 import type { BrowserSetupView } from './browser-setup-page.ts'
 import { createCircuitBreaker } from './circuit-breaker.ts'
 import { CredentialStore, CredentialStoreError } from './credential-store.ts'
+import type { GmailState } from './gmail-oauth.ts'
 import { pollDiscord, type DiscordCheckpoint } from './discord.ts'
 import { sendSideChat, sideChatExists, type Vm } from './link/chat.ts'
 import { getMuseVms, MuseCredentialRejected, refreshMuseDevice } from './muse-account.ts'
@@ -367,6 +368,21 @@ export class Inbox extends DurableObject<MuseBindings> {
       this.leaseLookup = undefined
       this.queue = this.deliveryQueue()
       return 'ready' as const
+    })
+  }
+
+  async getGmailState(): Promise<{ unavailable: true } | { state: GmailState | null }> {
+    if (!this.credentialStorageReady) return { unavailable: true }
+    return { state: (await this.credentials.get('gmail.state')) ?? null }
+  }
+
+  async putGmailState(
+    state: GmailState,
+  ): Promise<{ unavailable: true } | { saved: true }> {
+    if (!this.credentialStorageReady) return { unavailable: true }
+    return this.updateCredentials(async () => {
+      await this.credentials.put('gmail.state', state)
+      return { saved: true } as const
     })
   }
 

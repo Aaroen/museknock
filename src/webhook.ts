@@ -12,6 +12,9 @@ export type WorkerEnv = {
     MCP_RECOVERY_TOKEN?: string
     GITHUB_WEBHOOK_SECRET?: string
     GMAIL_PUSH_SA_EMAIL?: string
+    GOOGLE_OAUTH_CLIENT_ID?: string
+    GOOGLE_OAUTH_CLIENT_SECRET?: string
+    GMAIL_PUBSUB_TOPIC?: string
     X_OAUTH2_CLIENT_SECRET?: string
     SLACK_SIGNING_SECRET?: string
     LINE_CHANNEL_SECRET?: string
