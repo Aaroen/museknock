@@ -11,6 +11,7 @@ import { handleMcp, type McpRole } from './mcp.ts'
 import { completeGmailAuthorization, renewGmailWatch } from './gmail-oauth.ts'
 import { registerProvider } from './provider.ts'
 import { settingsHeaders, settingsLanding, settingsPage } from './settings-page.ts'
+import { exp } from './providers/exp.ts'
 import { github } from './providers/github.ts'
 import { gmail } from './providers/gmail.ts'
 import { line } from './providers/line.ts'
@@ -35,6 +36,7 @@ const checkTokenRoles: MiddlewareHandler<WorkerEnv> = async (c, next) => {
   return next()
 }
 
+registerProvider(app, 'exp', exp)
 registerProvider(app, 'github', github)
 registerProvider(app, 'gmail', gmail)
 registerProvider(app, 'line', line)
