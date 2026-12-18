@@ -7,7 +7,13 @@ export type GmailState = {
   refreshToken: string
   watchExpiration: number | null
   updatedAt: number
+  lastAlertAt?: number
 }
+
+export type GmailAlertEvent = { key: string; source: string; type: string; text: string }
+export type GmailAlertSink = (event: GmailAlertEvent) => Promise<unknown>
+
+const alertIntervalMs = 24 * 60 * 60 * 1000
 
 export type GmailStateStore = {
   getGmailState(): Promise<{ unavailable: true } | { state: GmailState | null }>
@@ -21,31 +27,44 @@ type GmailEnv = {
 }
 
 type TokenResponse = { accessToken: string; refreshToken?: string }
+type TokenOutcome = { tokens: TokenResponse } | { error: string }
 
 async function requestToken(
   env: GmailEnv,
   fields: Record<string, string>,
-): Promise<TokenResponse | null> {
+): Promise<TokenOutcome> {
   const clientId = env.GOOGLE_OAUTH_CLIENT_ID
   const clientSecret = env.GOOGLE_OAUTH_CLIENT_SECRET
-  if (!clientId || !clientSecret) return null
+  if (!clientId || !clientSecret) return { error: 'missing_client_credentials' }
   const response = await fetch(tokenEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ ...fields, client_id: clientId, client_secret: clientSecret }),
   }).catch(() => null)
-  if (!response?.ok) return null
+  if (!response) return { error: 'network_error' }
   const body = (await response.json().catch(() => null)) as {
     access_token?: unknown
     refresh_token?: unknown
+    error?: unknown
   } | null
-  if (!body || typeof body.access_token !== 'string' || body.access_token.length === 0) return null
+  if (!response.ok) {
+    return {
+      error:
+        typeof body?.error === 'string' && body.error.length > 0
+          ? body.error
+          : `http_${response.status}`,
+    }
+  }
+  if (!body || typeof body.access_token !== 'string' || body.access_token.length === 0)
+    return { error: 'invalid_token_response' }
   return {
-    accessToken: body.access_token,
-    refreshToken:
-      typeof body.refresh_token === 'string' && body.refresh_token.length > 0
-        ? body.refresh_token
-        : undefined,
+    tokens: {
+      accessToken: body.access_token,
+      refreshToken:
+        typeof body.refresh_token === 'string' && body.refresh_token.length > 0
+          ? body.refresh_token
+          : undefined,
+    },
   }
 }
 
@@ -77,12 +96,13 @@ export async function completeGmailAuthorization(
   code: string,
 ): Promise<GmailAuthorizationOutcome> {
   if (!env.GOOGLE_OAUTH_CLIENT_SECRET) return { status: 'missing_secret' }
-  const tokens = await requestToken(env, {
+  const outcome = await requestToken(env, {
     grant_type: 'authorization_code',
     code,
     redirect_uri: redirectUri,
   })
-  if (!tokens) return { status: 'failed', step: 'token' }
+  if ('error' in outcome) return { status: 'failed', step: 'token' }
+  const tokens = outcome.tokens
   if (!tokens.refreshToken) return { status: 'failed', step: 'refresh_token' }
   const state: GmailState = {
     refreshToken: tokens.refreshToken,
@@ -98,27 +118,58 @@ export async function completeGmailAuthorization(
   return { status: 'complete' }
 }
 
-export async function renewGmailWatch(env: GmailEnv, store: GmailStateStore): Promise<void> {
+async function alertRenewalFailure(
+  store: GmailStateStore,
+  state: GmailState,
+  notify: GmailAlertSink | undefined,
+  detail: string,
+): Promise<void> {
+  console.warn(`Gmail watch renewal failed: ${detail}.`)
+  if (!notify) return
+  const now = Date.now()
+  if (state.lastAlertAt !== undefined && now - state.lastAlertAt < alertIntervalMs) return
+  const receipt = await notify({
+    key: `gmail-watch-renewal-failed-${Math.floor(now / alertIntervalMs)}`,
+    source: 'gmail',
+    type: 'watch_renewal_failed',
+    text:
+      `重要：Gmail 提醒桥自告警——watch 续期失败（${detail}），` +
+      'Gmail 推送可能已中断或即将中断，需要检查并可能重新授权。此告警 24 小时内最多发一次。',
+  }).catch(() => null)
+  // Only start the 24h silence window once the alert actually entered the
+  // delivery queue; a failed enqueue retries on the next scheduled run.
+  if (receipt && typeof receipt === 'object' && 'state' in receipt) {
+    await store.putGmailState({ ...state, lastAlertAt: now, updatedAt: now })
+  }
+}
+
+export async function renewGmailWatch(
+  env: GmailEnv,
+  store: GmailStateStore,
+  notify?: GmailAlertSink,
+): Promise<void> {
   try {
     const stored = await store.getGmailState()
     if ('unavailable' in stored || stored.state === null) return
     const state = stored.state
     if (state.watchExpiration !== null && state.watchExpiration - Date.now() >= renewalWindowMs)
       return
-    const tokens = await requestToken(env, {
+    const outcome = await requestToken(env, {
       grant_type: 'refresh_token',
       refresh_token: state.refreshToken,
     })
-    if (!tokens) {
-      console.warn('Gmail watch renewal skipped: the token refresh failed.')
+    if ('error' in outcome) {
+      await alertRenewalFailure(store, state, notify, `token 刷新失败 ${outcome.error}`)
       return
     }
+    const tokens = outcome.tokens
     const watchExpiration = await registerWatch(env, tokens.accessToken)
     if (watchExpiration === null) {
-      console.warn('Gmail watch renewal skipped: the watch registration failed.')
+      await alertRenewalFailure(store, state, notify, 'watch 注册失败')
       return
     }
     await store.putGmailState({
+      ...state,
       refreshToken: tokens.refreshToken ?? state.refreshToken,
       watchExpiration,
       updatedAt: Date.now(),

@@ -293,7 +293,7 @@ export default {
     try {
       await stub.pollSources()
     } finally {
-      await renewGmailWatch(env, stub)
+      await renewGmailWatch(env, stub, (event) => stub.enqueue(event))
     }
   },
 } satisfies ExportedHandler<WorkerEnv['Bindings']>

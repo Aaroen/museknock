@@ -5,9 +5,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-19",
   "vars": {
-    "GMAIL_PUSH_SA_EMAIL": "gmail-push-invoker@llm-test-451411.iam.gserviceaccount.com",
-    "GOOGLE_OAUTH_CLIENT_ID": "632510527752-iufgdtphbs9luhl7mfihllbdhcbqsva0.apps.googleusercontent.com",
-    "GMAIL_PUBSUB_TOPIC": "projects/llm-test-451411/topics/gmail-push"
+    "CIRCUIT_BREAKER": "{\"enabled\":false}",
+    "GMAIL_PUSH_SA_EMAIL": "gmail-push-invoker@majestic-bloom-518112-h0.iam.gserviceaccount.com",
+    "GOOGLE_OAUTH_CLIENT_ID": "553748371407-0i1krg7g9k8kdo2j85jb4ropgltnijfk.apps.googleusercontent.com",
+    "GMAIL_PUBSUB_TOPIC": "projects/majestic-bloom-518112-h0/topics/gmail-push"
   },
   "triggers": { "crons": ["*/5 * * * *"] },
   "durable_objects": {

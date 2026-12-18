@@ -23,6 +23,7 @@ type GoogleCall = {
 function googleOutbound(options: {
   calls: GoogleCall[]
   tokenStatus?: number
+  failRefresh?: boolean
   includeRefreshToken?: boolean
   watchExpirations?: number[]
 }) {
@@ -35,6 +36,9 @@ function googleOutbound(options: {
       assert.equal(form.get('client_secret'), 'fake-client-secret')
       if (options.tokenStatus !== undefined && options.tokenStatus !== 200) {
         return new Response('token error', { status: options.tokenStatus })
+      }
+      if (options.failRefresh && form.get('grant_type') === 'refresh_token') {
+        return Response.json({ error: 'invalid_grant' }, { status: 400 })
       }
       return Response.json({
         access_token: 'fake-access-token',
@@ -156,4 +160,28 @@ test('a scheduled run renews the watch only when its expiration is near', async 
   // The renewed watch is far from expiry again, so the next run skips it.
   await tick(worker)
   assert.equal(calls.length, 4)
+})
+
+test('a failed token refresh enqueues one rate-limited self-alert', async (t) => {
+  const calls: GoogleCall[] = []
+  const worker = await startConfiguredWorker(
+    googleOutbound({
+      calls,
+      failRefresh: true,
+      watchExpirations: [Date.now() + 60 * 60 * 1000],
+    }),
+    oauthBindings,
+  )
+  t.after(() => worker.close())
+  const response = await fetch(new URL(echo + '?code=fake-auth-code', worker.url))
+  assert.equal(response.status, 200)
+  await tick(worker)
+  let events = await worker.storedEvents()
+  const alerts = events.filter((event) => event.type === 'watch_renewal_failed')
+  assert.equal(alerts.length, 1)
+  assert.ok(alerts[0].text.includes('invalid_grant'))
+  // A second scheduled run inside the 24h window must not alert again.
+  await tick(worker)
+  events = await worker.storedEvents()
+  assert.equal(events.filter((event) => event.type === 'watch_renewal_failed').length, 1)
 })
