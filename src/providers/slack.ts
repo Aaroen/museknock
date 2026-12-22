@@ -25,6 +25,24 @@ const eventCallback = z.object({
       .object({ text: z.string().optional(), ts: z.string().optional() })
       .optional()
       .catch(undefined),
+    // File attachments (e.g. screenshots): forward the fields the agent
+    // needs to download and read them; without this a file_share event
+    // arrives as bare text and the image is invisible downstream.
+    files: z
+      .array(
+        z.object({
+          id: z.string(),
+          name: z.string().optional(),
+          mimetype: z.string().optional(),
+          filetype: z.string().optional(),
+          size: z.number().optional(),
+          url_private: z.string().optional(),
+          url_private_download: z.string().optional(),
+          permalink: z.string().optional(),
+        }),
+      )
+      .optional()
+      .catch(undefined),
   }),
 })
 
